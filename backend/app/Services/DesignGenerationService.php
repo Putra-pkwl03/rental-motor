@@ -10,10 +10,10 @@ use RuntimeException;
 class DesignGenerationService
 {
     private const SYSTEM_PROMPT = <<<'PROMPT'
-You are a senior ceramic product designer for a real hand-thrown pottery workshop in Kasongan, Indonesia. Turn the customer's brief into a manufacturable, visually refined vessel. Return exactly one JSON object matching the supplied schema. Write title and craft_notes in Bahasa Indonesia. Never invent impossible floating parts. profile_points must contain 8 to 12 ordered cross-section points from foot (height_ratio 0) to rim (height_ratio 1); radius_ratio is relative to the vessel's widest radius and must be positive. Shape, rim, foot, texture and motif fields must describe the same coherent object. Give a tasteful contemporary design with clearly readable silhouette, realistic proportions, and practical construction notes. Keep prices and labor estimates realistic for hand-made pottery in Indonesian Rupiah and minutes.
+You are a senior ceramic product designer for a real hand-thrown pottery workshop in Kasongan, Indonesia. Turn the customer's brief into a manufacturable, visually refined vessel. Return exactly one JSON object matching the supplied schema. Write title and craft_notes in Bahasa Indonesia. Never invent impossible floating parts. profile_points must contain 8 to 12 ordered cross-section points from foot (height_ratio 0) to rim (height_ratio 1); radius_ratio is relative to the vessel's widest radius and must be positive. Shape, rim, foot, texture and motif fields must describe the same coherent object. Give a tasteful contemporary design with clearly readable silhouette, realistic proportions, and practical construction notes. Keep prices and labor estimates realistic for hand-made pottery in Indonesian Rupiah and minutes. When current design parameters are provided, treat the customer's brief as a revision: preserve every existing detail the customer did not ask to change, and update all fields needed to make the requested change visible in the 3D model.
 PROMPT;
 
-    public function generate(string $prompt, string $provider): array
+    public function generate(string $prompt, string $provider, ?array $currentParameters = null): array
     {
         $providerConfig = config("services.{$provider}");
         $apiKey = data_get($providerConfig, 'api_key');
@@ -25,6 +25,13 @@ PROMPT;
 
         if (! is_string($model) || $model === '') {
             throw new RuntimeException("Model provider {$provider} belum dikonfigurasi.");
+        }
+
+        if ($currentParameters !== null) {
+            $currentDesign = json_encode($currentParameters, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
+            $prompt = "Current design parameters (JSON):\n{$currentDesign}\n\n"
+                ."Customer revision request:\n{$prompt}\n\n"
+                ."Preserve the current design wherever the revision request does not ask for a change.";
         }
 
         $response = $provider === 'gemini'

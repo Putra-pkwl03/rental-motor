@@ -42,12 +42,29 @@ class DesignController extends Controller
             'height_cm' => ['nullable', 'numeric', 'min:5', 'max:200'],
             'diameter_cm' => ['nullable', 'numeric', 'min:4', 'max:150'],
             'color_hex' => ['nullable', 'regex:/^#[0-9A-Fa-f]{6}$/'],
+            'base_design_code' => ['sometimes', 'required', 'string', 'max:24'],
         ]);
         $provider = $input['provider'] ?? 'gemini';
         $providerLabel = $provider === 'groq' ? 'Groq' : 'Gemini';
+        $currentDesign = isset($input['base_design_code'])
+            ? Design3d::query()->where('design_code', strtoupper($input['base_design_code']))->firstOrFail()
+            : null;
+        $overrides = array_filter([
+            'shape_type' => $input['shape_type'] ?? null,
+            'height_cm' => $input['height_cm'] ?? null,
+            'diameter_cm' => $input['diameter_cm'] ?? null,
+            'color_hex' => $input['color_hex'] ?? null,
+        ], fn ($value) => $value !== null);
+        $generationPrompt = $input['prompt_text'];
+
+        if ($overrides !== []) {
+            $generationPrompt .= "\n\nExplicit model constraints selected by the customer: "
+                .json_encode($overrides, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES)
+                .". Apply these constraints and regenerate any dependent geometry so the 3D result matches.";
+        }
 
         try {
-            $generated = $generator->generate($input['prompt_text'], $provider);
+            $generated = $generator->generate($generationPrompt, $provider, $currentDesign?->params_json);
             $params = $generated['parameters'];
         } catch (Throwable $exception) {
             report($exception);
@@ -76,12 +93,7 @@ class DesignController extends Controller
             ], 503);
         }
 
-        $params = array_merge($params, array_filter([
-            'shape_type' => $input['shape_type'] ?? null,
-            'height_cm' => $input['height_cm'] ?? null,
-            'diameter_cm' => $input['diameter_cm'] ?? null,
-            'color_hex' => $input['color_hex'] ?? null,
-        ], fn ($value) => $value !== null));
+        $params = array_merge($params, $overrides);
         $params['title'] = trim($params['title']);
         $params['estimated_price_idr'] = (int) $params['estimated_price_idr'];
         $params['estimated_minutes_per_unit'] = (int) $params['estimated_minutes_per_unit'];
